@@ -1,0 +1,42 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: vanguard-alerts
+  namespace: vanguard
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: vanguard.rules
+      rules:
+        - alert: VanguardDeterministicFallbackSpike
+          expr: |
+            (
+              sum(rate(vanguard_scans_total{status="fallback"}[5m]))
+              /
+              clamp_min(sum(rate(vanguard_scans_total[5m])), 0.001)
+            ) > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Vanguard-CI deterministic fallback ratio > 50%"
+            description: "More than 50% of completed scans used deterministic_fallback over the last 5 minutes."
+
+        - alert: VanguardQueueBacklogHigh
+          expr: max(vanguard_bullmq_queue_depth) > 100
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Vanguard-CI BullMQ queue depth > 100"
+            description: "BullMQ waiting/active/delayed queue depth has remained above 100 for 10 minutes."
+
+        - alert: VanguardWorkerDown
+          expr: sum(up{job=~".*vanguard-worker.*"}) == 0 or absent(up{job=~".*vanguard-worker.*"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Vanguard-CI worker targets down"
+            description: "Prometheus cannot scrape any vanguard-worker pods."

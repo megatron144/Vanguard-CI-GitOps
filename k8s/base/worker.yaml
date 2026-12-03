@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vanguard-worker
+  namespace: vanguard
+  labels:
+    app: vanguard-worker
+spec:
+  type: ClusterIP
+  selector:
+    app: vanguard-worker
+  ports:
+    - name: metrics
+      port: 4100
+      targetPort: 4100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vanguard-worker
+  namespace: vanguard
+  labels:
+    app: vanguard-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vanguard-worker
+  template:
+    metadata:
+      labels:
+        app: vanguard-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: debarr/vanguard-worker:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 4100
+          envFrom:
+            - configMapRef:
+                name: vanguard-config
+            - secretRef:
+                name: vanguard-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "192Mi"
+            limits:
+              cpu: "600m"
+              memory: "512Mi"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            failureThreshold: 12
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir: {}
